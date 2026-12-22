@@ -1,0 +1,91 @@
+{
+  "entities": {
+    "ContactMessage": {
+      "title": "ContactMessage",
+      "description": "A message submitted through the portfolio contact form. Public visitors may create strictly validated unread messages; only the verified portfolio admin can read, update status, or delete messages.",
+      "type": "object",
+      "properties": {
+        "fullName": {
+          "type": "string",
+          "description": "Sender full name.",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Sender email address (PII, readable only by admin).",
+          "minLength": 5,
+          "maxLength": 150,
+          "pattern": "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"
+        },
+        "subject": {
+          "type": "string",
+          "description": "Short subject line for the inquiry.",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "message": {
+          "type": "string",
+          "description": "Body of the inquiry message.",
+          "minLength": 15,
+          "maxLength": 2000
+        },
+        "status": {
+          "type": "string",
+          "description": "Inbox triage status managed exclusively by the admin.",
+          "enum": ["unread", "read", "archived"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the message was created (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the message was last updated."
+        }
+      },
+      "required": [
+        "fullName",
+        "email",
+        "subject",
+        "message",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted admin allowlist document keyed by Firebase Auth UID. Managed strictly out-of-band; client writes are denied.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified email address of the administrator.",
+          "minLength": 5,
+          "maxLength": 150
+        },
+        "role": {
+          "type": "string",
+          "description": "Administrative role identifier.",
+          "enum": ["admin"]
+        }
+      },
+      "required": ["email", "role"]
+    }
+  },
+  "firestore": {
+    "/contactMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ContactMessage" },
+      "description": "Stores submitted portfolio contact inquiries with PII isolated strictly to the verified admin."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Read-only admin registry preventing self-assigned privilege escalation."
+    }
+  }
+}

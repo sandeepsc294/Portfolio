@@ -1,0 +1,117 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Shared Hardened Primitives ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedEmail() && (
+        request.auth.token.email == 'sandeepchinnagudi130@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // ---- Validation Blueprint: ContactMessage ----
+    function isValidContactMessage(data) {
+      return data.keys().hasAll([
+          'fullName',
+          'email',
+          'subject',
+          'message',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'fullName',
+          'email',
+          'subject',
+          'message',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.fullName is string &&
+        data.fullName.size() >= 2 &&
+        data.fullName.size() <= 100 &&
+        data.email is string &&
+        data.email.size() >= 5 &&
+        data.email.size() <= 150 &&
+        data.email.matches('^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$') &&
+        data.subject is string &&
+        data.subject.size() >= 3 &&
+        data.subject.size() <= 150 &&
+        data.message is string &&
+        data.message.size() >= 15 &&
+        data.message.size() <= 2000 &&
+        data.status is string &&
+        data.status in ['unread', 'read', 'archived'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ---- /contactMessages/{messageId} ----
+    match /contactMessages/{messageId} {
+      // PII isolation: only verified admin can read individual or listed messages
+      allow get: if isVerifiedEmail() && isValidId(messageId) && isAdmin();
+      allow list: if isAdmin();
+
+      // Public contact form submission with strict validation and server timestamps
+      allow create: if isValidId(messageId) &&
+        isValidContactMessage(incoming()) &&
+        incoming().status == 'unread' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      // Action-based update: only verified admin can update triage status and updatedAt
+      allow update: if isVerifiedEmail() &&
+        isValidId(messageId) &&
+        isValidContactMessage(incoming()) &&
+        isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().fullName == existing().fullName &&
+        incoming().email == existing().email &&
+        incoming().subject == existing().subject &&
+        incoming().message == existing().message &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isVerifiedEmail() && isValidId(messageId) && isAdmin();
+    }
+
+    // ---- /admins/{adminId} ----
+    // Managed strictly out-of-band; clients cannot self-assign admin privileges
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isVerifiedEmail() && (
+        request.auth.uid == adminId ||
+        request.auth.token.email == 'sandeepchinnagudi130@gmail.com'
+      );
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+  }
+}
